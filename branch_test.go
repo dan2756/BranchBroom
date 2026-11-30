@@ -254,6 +254,67 @@ func TestBaseRemoteShorthand(t *testing.T) {
 	})
 }
 
+func TestParsePythonRecords(t *testing.T) {
+	in := "'refs/heads/a'\x00'abc'\x00'10'\x00" +
+		`'O\'Brien\\X'` + "\x00" + `'<o\'b@ex.com>'` +
+		"\x00'*'\x00''\x00" + `'/tmp/a\'\n\\b'` + "\n"
+	recs, err := parsePythonRecords(in, 8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(recs) != 1 {
+		t.Fatalf("got %d records", len(recs))
+	}
+	f := recs[0]
+	if f[0] != "refs/heads/a" || f[1] != "abc" || f[2] != "10" || f[3] != "O'Brien\\X" ||
+		f[4] != "<o'b@ex.com>" || f[5] != "*" || f[6] != "" || f[7] != "/tmp/a'\n\\b" {
+		t.Errorf("fields %#v", f)
+	}
+	if _, err := parsePythonRecords("'abc", 1); err == nil {
+		t.Error("unterminated quote should fail")
+	}
+	if _, err := parsePythonRecords(`'a\q'`, 1); err == nil {
+		t.Error("unknown escape should fail")
+	}
+}
+
+func TestWorktreePathWithNewline(t *testing.T) {
+	r := newTestRepo(t)
+	r.commitBy("O'Brien <o'brien@ex.com>", "README", 10*day)
+	r.git("branch", "feature")
+	path := filepath.Join(r.dir, "a'b\n\\c")
+	r.git("worktree", "add", "-q", path, "feature")
+
+	rp := &repo{git: &gitRunner{dir: r.dir}, remote: "origin"}
+	branches, err := rp.listRefs("refs/heads/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	byName := map[string]Branch{}
+	for _, b := range branches {
+		byName[b.Name] = b
+	}
+	feat, ok := byName["feature"]
+	if !ok {
+		t.Fatal("feature missing")
+	}
+	if feat.Worktree != path {
+		t.Errorf("worktree path %q, want %q", feat.Worktree, path)
+	}
+	if feat.Author != "O'Brien" || feat.Email != "o'brien@ex.com" {
+		t.Errorf("author %q <%s>", feat.Author, feat.Email)
+	}
+
+	// The branch is checked out, so it must not be offered for deletion.
+	out, stderr, code := r.runTool("-n", "--force", "--protect", "")
+	if code != exitOK {
+		t.Fatalf("exit %d: %s", code, stderr)
+	}
+	if strings.Contains(out, "feature") {
+		t.Errorf("dry-run would delete the checked-out branch: %q", out)
+	}
+}
+
 func TestNotARepo(t *testing.T) {
 	r := &testRepo{t: t, dir: t.TempDir()}
 	t.Setenv("GIT_CEILING_DIRECTORIES", filepath.Dir(r.dir))

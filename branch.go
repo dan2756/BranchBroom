@@ -206,22 +206,105 @@ func fetchSource(spec, dst string) (string, bool) {
 
 const refFormat = "%(refname)%00%(objectname)%00%(committerdate:unix)%00%(authorname)%00%(authoremail)%00%(HEAD)%00%(symref)%00%(worktreepath)"
 
+// parsePythonRecords reads for-each-ref --python output. Each atom is a
+// single-quoted Python string; records are separated by newlines and the
+// fields of a record by NULs (the %00 in refFormat). Newlines inside a
+// field are the two characters \ and n, so they do not split the record.
+func parsePythonRecords(out string, n int) ([][]string, error) {
+	var recs [][]string
+	i := 0
+	for i < len(out) {
+		if out[i] == '\n' {
+			i++
+			continue
+		}
+		fields := make([]string, 0, n)
+		for len(fields) < n {
+			val, next, err := unquotePython(out, i)
+			if err != nil {
+				return nil, err
+			}
+			fields = append(fields, val)
+			i = next
+			if len(fields) == n {
+				break
+			}
+			if i >= len(out) || out[i] != 0 {
+				return nil, fmt.Errorf("unexpected for-each-ref output: %q", quoteRest(out, i))
+			}
+			i++
+		}
+		recs = append(recs, fields)
+	}
+	return recs, nil
+}
+
+// unquotePython decodes one Python string starting at s[i], which must be
+// a single quote. Git escapes \, ' and newline; everything else is literal.
+func unquotePython(s string, i int) (string, int, error) {
+	if i >= len(s) || s[i] != '\'' {
+		return "", 0, fmt.Errorf("unexpected for-each-ref output: %q", quoteRest(s, i))
+	}
+	i++
+	var b strings.Builder
+	for i < len(s) {
+		c := s[i]
+		if c == '\\' {
+			if i+1 >= len(s) {
+				return "", 0, errors.New("truncated escape in for-each-ref output")
+			}
+			switch s[i+1] {
+			case '\\', '\'':
+				b.WriteByte(s[i+1])
+			case 'n':
+				b.WriteByte('\n')
+			case 't':
+				b.WriteByte('\t')
+			case 'r':
+				b.WriteByte('\r')
+			default:
+				return "", 0, fmt.Errorf("unknown escape \\%c in for-each-ref output", s[i+1])
+			}
+			i += 2
+			continue
+		}
+		if c == '\'' {
+			return b.String(), i + 1, nil
+		}
+		b.WriteByte(c)
+		i++
+	}
+	return "", 0, errors.New("unterminated quote in for-each-ref output")
+}
+
+func quoteRest(s string, i int) string {
+	if i > len(s) {
+		i = len(s)
+	}
+	rest := s[i:]
+	if len(rest) > 60 {
+		rest = rest[:60]
+	}
+	return rest
+}
+
 // listRefs reads branch tips under prefix (e.g. refs/heads/), skipping
 // symbolic refs such as refs/remotes/origin/HEAD.
+//
+// --python quotes every atom. A worktree path may contain a newline, a
+// quote, or a backslash; splitting the raw output on newlines would then
+// reject the whole repository.
 func (r *repo) listRefs(prefix string) ([]Branch, error) {
-	out, err := r.git.output("for-each-ref", "--format="+refFormat, prefix)
+	out, err := r.git.output("for-each-ref", "--python", "--format="+refFormat, prefix)
+	if err != nil {
+		return nil, err
+	}
+	records, err := parsePythonRecords(out, 8)
 	if err != nil {
 		return nil, err
 	}
 	var branches []Branch
-	for _, line := range strings.Split(out, "\n") {
-		if line == "" {
-			continue
-		}
-		f := strings.Split(line, "\x00")
-		if len(f) != 8 {
-			return nil, fmt.Errorf("unexpected for-each-ref output: %q", line)
-		}
+	for _, f := range records {
 		if f[6] != "" {
 			continue
 		}
