@@ -133,9 +133,9 @@ func writeTable(w io.Writer, branches []Branch, now time.Time, color bool) error
 	for _, b := range branches {
 		st := status(b)
 		row := []string{
-			b.Name,
+			tableCell(b.Name),
 			relativeAge(b.Date, now),
-			b.Author,
+			tableCell(b.Author),
 			st,
 			strconv.Itoa(b.Ahead),
 			strconv.Itoa(b.Behind),
@@ -173,6 +173,35 @@ func writeTable(w io.Writer, branches []Branch, now time.Time, color bool) error
 		}
 	}
 	return nil
+}
+
+// tableCell makes s safe to print in one terminal row. A tab or an escape
+// sequence moves the cursor, and a bidi override reorders the glyphs, so
+// the columns would no longer line up with the branch git is about to
+// delete. Combining marks and zero-width characters are left alone.
+func tableCell(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	for _, r := range s {
+		if unicode.Is(unicode.Cc, r) || r == '\u2028' || r == '\u2029' || isBidiControl(r) {
+			b.WriteByte('?')
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+// isBidiControl reports characters that change the display direction
+// without taking a column: embeddings, overrides, isolates, and marks.
+func isBidiControl(r rune) bool {
+	switch r {
+	case '\u061c', '\u200e', '\u200f',
+		'\u202a', '\u202b', '\u202c', '\u202d', '\u202e',
+		'\u2066', '\u2067', '\u2068', '\u2069':
+		return true
+	}
+	return false
 }
 
 // displayWidth is the number of terminal columns s takes up: wide and

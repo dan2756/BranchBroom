@@ -99,6 +99,56 @@ func TestWriteTableCombiningMarks(t *testing.T) {
 	}
 }
 
+func TestTableCell(t *testing.T) {
+	if got := tableCell("A\tB\x1b[31mC"); got != "A?B?[31mC" {
+		t.Errorf("controls: %q", got)
+	}
+	if got := tableCell("feature/\u202emain"); got != "feature/?main" {
+		t.Errorf("bidi: %q", got)
+	}
+	if got := tableCell("line\u2028sep"); got != "line?sep" {
+		t.Errorf("line separator: %q", got)
+	}
+	// Combining marks and zero-width spaces still occupy no extra column.
+	if got := tableCell("a\u0301\u200b"); got != "a\u0301\u200b" {
+		t.Errorf("mark/zwsp: %q", got)
+	}
+}
+
+func TestWriteTableUnsafeRunes(t *testing.T) {
+	branches := []Branch{
+		{Name: "feature/\u202emain", Date: refTime.Add(-time.Hour), Author: "A\tB\x1b[31mC", Ahead: 1},
+		{Name: "plain", Date: refTime.Add(-2 * time.Hour), Author: "Bob", Ahead: 2},
+	}
+	var buf bytes.Buffer
+	if err := writeTable(&buf, branches, refTime, false); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(buf.String(), "\x1b") || strings.Contains(buf.String(), "\u202e") {
+		t.Errorf("table still contains a raw escape or bidi mark:\n%q", buf.String())
+	}
+	want := "" +
+		"BRANCH         AGE          AUTHOR     STATUS    AHEAD  BEHIND\n" +
+		"feature/?main  1 hour ago   A?B?[31mC  unmerged      1       0\n" +
+		"plain          2 hours ago  Bob        unmerged      2       0\n"
+	if got := buf.String(); got != want {
+		t.Errorf("table:\n%s\nwant:\n%s", got, want)
+	}
+
+	// Machine-readable output keeps the raw name and author.
+	buf.Reset()
+	if err := writeJSON(&buf, branches, listMeta{base: "main"}, refTime); err != nil {
+		t.Fatal(err)
+	}
+	var got jsonOutput
+	if err := json.Unmarshal(buf.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Branches[0].Name != "feature/\u202emain" || got.Branches[0].Author != "A\tB\x1b[31mC" {
+		t.Errorf("json changed the raw fields: %+v", got.Branches[0])
+	}
+}
+
 func TestWriteTableColor(t *testing.T) {
 	branches := []Branch{
 		{Name: "feature/login", Date: refTime.Add(-120 * day), Author: "Alice", Merged: true, Behind: 12},
