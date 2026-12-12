@@ -196,7 +196,23 @@ func TestDeleteFromOtherBranchHints(t *testing.T) {
 	if code != exitError {
 		t.Fatalf("exit %d, want %d: %s", code, exitError, stderr)
 	}
-	if !strings.Contains(stderr, "hint: run from main") {
+	if !strings.Contains(stderr, "not main;") || !strings.Contains(stderr, "hint: run from main") {
+		t.Errorf("stderr %q", stderr)
+	}
+	if !slices.Contains(r.branchNames(), "feature/merged") {
+		t.Error("feature/merged should still exist")
+	}
+}
+
+func TestDeleteHintNamesRemoteBase(t *testing.T) {
+	r := fixture(t)
+	r.git("update-ref", "refs/remotes/origin/main", "main")
+	r.git("switch", "-q", "feature/new")
+	_, stderr, code := r.runTool("--delete", "-y", "--merged", "--base", "origin/main")
+	if code != exitError {
+		t.Fatalf("exit %d, want %d: %s", code, exitError, stderr)
+	}
+	if !strings.Contains(stderr, "not origin/main;") || !strings.Contains(stderr, "hint: run from main") {
 		t.Errorf("stderr %q", stderr)
 	}
 	if !slices.Contains(r.branchNames(), "feature/merged") {

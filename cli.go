@@ -389,8 +389,10 @@ func deleteBranches(r *repo, sel *selection, opts *options, e *env) error {
 	}
 	if err := r.git.run(gitOut, e.stderr, args...); err != nil {
 		if !opts.force && !opts.remoteMode {
+			// meta.base is the ref we compared against (origin/main, HEAD, ...);
+			// baseName is the branch to check out so that HEAD matches it.
 			fmt.Fprintf(e.stderr, "hint: git branch -d checks merges against HEAD or the branch's upstream, not %s;\n"+
-				"hint: run from %s, or use --force once you are sure\n", sel.baseName, sel.baseName)
+				"hint: run from %s, or use --force once you are sure\n", sel.meta.base, sel.baseName)
 		}
 		return err
 	}
