@@ -99,6 +99,40 @@ func TestWriteTableCombiningMarks(t *testing.T) {
 	}
 }
 
+func TestDisplayWidthEmoji(t *testing.T) {
+	if got := displayWidth("⚠"); got != 1 {
+		t.Fatalf("text warning width %d, want 1", got)
+	}
+	if got := displayWidth("⚠\uFE0F"); got != 2 {
+		t.Fatalf("emoji presentation width %d, want 2", got)
+	}
+	if got := displayWidth("👍🏻"); got != 2 {
+		t.Fatalf("skin tone width %d, want 2", got)
+	}
+	if got := displayWidth("#\uFE0F\u20E3"); got != 2 {
+		t.Fatalf("keycap width %d, want 2", got)
+	}
+	// A joiner between ordinary letters does not swallow the second letter.
+	if got := displayWidth("a\u200db"); got != 2 {
+		t.Fatalf("zwj between letters width %d, want 2", got)
+	}
+	branches := []Branch{
+		{Name: "w", Date: refTime.Add(-time.Hour), Author: "⚠\uFE0F", Ahead: 1},
+		{Name: "ok", Date: refTime.Add(-2 * time.Hour), Author: "Bob", Ahead: 2},
+	}
+	var buf bytes.Buffer
+	if err := writeTable(&buf, branches, refTime, false); err != nil {
+		t.Fatal(err)
+	}
+	want := "" +
+		"BRANCH  AGE          AUTHOR  STATUS    AHEAD  BEHIND\n" +
+		"w       1 hour ago   ⚠\uFE0F      unmerged      1       0\n" +
+		"ok      2 hours ago  Bob     unmerged      2       0\n"
+	if got := buf.String(); got != want {
+		t.Errorf("table:\n%s\nwant:\n%s", got, want)
+	}
+}
+
 func TestTableCell(t *testing.T) {
 	if got := tableCell("A\tB\x1b[31mC"); got != "A?B?[31mC" {
 		t.Errorf("controls: %q", got)

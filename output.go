@@ -204,24 +204,41 @@ func isBidiControl(r rune) bool {
 	return false
 }
 
-// displayWidth is the number of terminal columns s takes up: wide and
-// fullwidth characters, e.g. CJK, take two. Combining marks and format
-// characters (variation selectors, zero-width spaces, ZWJ) take none;
-// East Asian width calls some of them ambiguous, which would pad the row.
+// displayWidth is the number of terminal columns s takes up. Wide and
+// fullwidth characters, such as CJK, take two, and so does a narrow
+// character followed by the emoji presentation selector U+FE0F (⚠️).
+// Combining marks, format characters (variation selectors, zero-width
+// spaces, ZWJ) and emoji skin-tone modifiers take none. East Asian width
+// calls some format characters ambiguous, which would pad the row, and
+// calls skin-tone modifiers wide, which would pad them again.
 func displayWidth(s string) int {
 	n := 0
-	for _, r := range s {
-		if unicode.Is(unicode.Mn, r) || unicode.Is(unicode.Me, r) || unicode.Is(unicode.Cf, r) {
+	rs := []rune(s)
+	for i := 0; i < len(rs); i++ {
+		r := rs[i]
+		if isZeroWidth(r) {
 			continue
 		}
+		w := 1
 		switch width.LookupRune(r).Kind() {
 		case width.EastAsianWide, width.EastAsianFullwidth:
-			n += 2
-		default:
-			n++
+			w = 2
 		}
+		if w == 1 && i+1 < len(rs) && rs[i+1] == '\ufe0f' {
+			w = 2
+		}
+		n += w
 	}
 	return n
+}
+
+// isZeroWidth reports runes that occupy no terminal column.
+func isZeroWidth(r rune) bool {
+	if unicode.Is(unicode.Mn, r) || unicode.Is(unicode.Me, r) || unicode.Is(unicode.Cf, r) {
+		return true
+	}
+	// Fitzpatrick modifiers attach to the preceding emoji.
+	return r >= '\U0001F3FB' && r <= '\U0001F3FF'
 }
 
 type jsonBranch struct {
