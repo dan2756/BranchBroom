@@ -163,6 +163,11 @@ func (r *repo) remoteCurrent() (map[string]bool, error) {
 // anything else, such as pull requests fetched with
 // +refs/pull/*/head:refs/remotes/origin/pr/*, are not the remote's
 // branches, even though +refs/heads/*:refs/remotes/origin/* matches them too.
+//
+// A pull-request refspec also matches a real branch whose name shares that
+// prefix, such as pr/login. GitHub and GitLab number those requests, so a
+// mapping from refs/pull/login/head does not hide the branch. A numeric
+// mapping such as refs/pull/7/head still does.
 func (r *repo) remoteBranches(branches []Branch) ([]Branch, error) {
 	specs, err := r.git.configValues("remote." + r.remote + ".fetch")
 	if err != nil {
@@ -170,21 +175,58 @@ func (r *repo) remoteBranches(branches []Branch) ([]Branch, error) {
 	}
 	var kept []Branch
 	for _, b := range branches {
-		branch := false
-		for _, spec := range specs {
-			src, ok := fetchSource(spec, b.Ref)
-			if !ok {
-				continue
-			}
-			if branch = src == "refs/heads/"+b.Name; !branch {
-				break
-			}
-		}
-		if branch {
+		if remoteBranch(specs, b) {
 			kept = append(kept, b)
 		}
 	}
 	return kept, nil
+}
+
+// remoteBranch reports whether specs map b from the remote branch of the
+// same name, and no other mapping claims the same tracking ref.
+func remoteBranch(specs []string, b Branch) bool {
+	fromBranch, fromOther := false, false
+	for _, spec := range specs {
+		src, ok := fetchSource(spec, b.Ref)
+		if !ok {
+			continue
+		}
+		if src == "refs/heads/"+b.Name {
+			fromBranch = true
+			continue
+		}
+		if id, ok := changeRequestID(src); ok && !decimalID(id) {
+			continue
+		}
+		fromOther = true
+	}
+	return fromBranch && !fromOther
+}
+
+// changeRequestID returns the pull-request or merge-request number (or
+// other id) in a ref such as refs/pull/7/head.
+func changeRequestID(src string) (string, bool) {
+	for _, prefix := range []string{"refs/pull/", "refs/merge-requests/"} {
+		rest, ok := strings.CutPrefix(src, prefix)
+		if !ok {
+			continue
+		}
+		id, kind, ok := strings.Cut(rest, "/")
+		if !ok || id == "" || (kind != "head" && kind != "merge") {
+			return "", false
+		}
+		return id, true
+	}
+	return "", false
+}
+
+func decimalID(id string) bool {
+	for i := 0; i < len(id); i++ {
+		if id[i] < '0' || id[i] > '9' {
+			return false
+		}
+	}
+	return id != ""
 }
 
 // fetchSource returns the remote ref that the fetch refspec spec, e.g.
