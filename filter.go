@@ -92,7 +92,9 @@ func compileGlob(pattern string) (*regexp.Regexp, error) {
 			sb.WriteString(cb.String())
 			i += end + 1
 		default:
-			sb.WriteString(regexp.QuoteMeta(string(c)))
+			// Quote the raw byte so a UTF-8 pattern such as "café" still
+			// matches the branch of that name.
+			sb.WriteString(regexp.QuoteMeta(pattern[i : i+1]))
 		}
 	}
 	sb.WriteString("$")

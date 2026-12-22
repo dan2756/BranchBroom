@@ -122,6 +122,14 @@ func TestCompileGlob(t *testing.T) {
 		{"main", "main", true},
 		{"main", "main2", false},
 		{"*", "anything/at/all", true},
+		{"café", "café", true},
+		{"café", "cafe", false},
+		{"café/*", "café/login", true},
+		{"feature/日本語", "feature/日本語", true},
+		{"*日本語", "feature/日本語", true},
+		{"[é]", "é", true},
+		{"[!é]", "e", true},
+		{"[!é]", "é", false},
 	}
 	for _, tt := range tests {
 		re, err := compileGlob(tt.pattern)
@@ -173,6 +181,31 @@ func TestAuthorAndPattern(t *testing.T) {
 	for _, args := range [][]string{{"--author", "("}, {"--pattern", "feat[ure"}} {
 		if _, _, code := r.runTool(args...); code != exitUsage {
 			t.Errorf("%v: exit %d, want %d", args, code, exitUsage)
+		}
+	}
+}
+
+func TestUnicodePattern(t *testing.T) {
+	r := fixture(t)
+	r.git("branch", "café", "main")
+	r.git("branch", "feature/日本語", "main")
+
+	tests := []struct {
+		args []string
+		want []string
+	}{
+		{[]string{"--pattern", "café", "--all"}, []string{"café"}},
+		{[]string{"--pattern", "feature/日本語", "--all"}, []string{"feature/日本語"}},
+		{[]string{"--pattern", "café/*", "--all"}, nil},
+	}
+	for _, tt := range tests {
+		out, stderr, code := r.runTool(tt.args...)
+		if code != exitOK {
+			t.Errorf("%v: exit %d: %s", tt.args, code, stderr)
+			continue
+		}
+		if got := tableNames(out); !slices.Equal(got, tt.want) {
+			t.Errorf("%v: got %v, want %v", tt.args, got, tt.want)
 		}
 	}
 }

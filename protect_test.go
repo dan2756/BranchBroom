@@ -86,6 +86,15 @@ func TestProtectFlag(t *testing.T) {
 	if _, _, code := r.runTool("--protect", "rel[ease"); code != exitUsage {
 		t.Errorf("bad --protect glob: exit %d, want %d", code, exitUsage)
 	}
+
+	r.git("branch", "café", "main")
+	out, stderr, code := r.runTool("--protect", "café")
+	if code != exitOK {
+		t.Fatalf("--protect café: exit %d: %s", code, stderr)
+	}
+	if slices.Contains(tableNames(out), "café") {
+		t.Errorf("--protect café still listed café: %v", tableNames(out))
+	}
 }
 
 func TestProtectGitConfig(t *testing.T) {
