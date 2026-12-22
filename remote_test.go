@@ -239,6 +239,38 @@ func TestRemoteSkipsNonBranchRefs(t *testing.T) {
 	}
 }
 
+func TestRemoteKeepsPullPrefixedBranch(t *testing.T) {
+	r, bare := remoteFixture(t)
+	// A real branch named pr/login shares the destination prefix of the
+	// usual pull-request refspec, but it is not pull request "login".
+	r.git("push", "-q", "origin", "main:refs/heads/pr/login")
+	if out, err := exec.Command("git", "--git-dir", bare, "update-ref", "refs/pull/7/head", "refs/heads/main").CombinedOutput(); err != nil {
+		t.Fatalf("update-ref: %v\n%s", err, out)
+	}
+	r.git("config", "--add", "remote.origin.fetch", "+refs/pull/*/head:refs/remotes/origin/pr/*")
+	r.git("fetch", "-q", "origin")
+
+	out, stderr, code := r.runTool("--remote", "--all", "--porcelain")
+	if code != exitOK {
+		t.Fatalf("exit %d: %s", code, stderr)
+	}
+	got := strings.Fields(out)
+	if !slices.Contains(got, "pr/login") {
+		t.Errorf("remote listing missed branch pr/login: %v", got)
+	}
+	if slices.Contains(got, "pr/7") {
+		t.Errorf("remote listing included pull request ref pr/7: %v", got)
+	}
+
+	out, stderr, code = r.runTool("--remote", "-n", "--force", "--protect", "", "--pattern", "pr/*")
+	if code != exitOK {
+		t.Fatalf("dry-run exit %d: %s", code, stderr)
+	}
+	if !strings.Contains(out, "pr/login") || strings.Contains(out, "pr/7") {
+		t.Errorf("dry-run %q", out)
+	}
+}
+
 func TestFetchSource(t *testing.T) {
 	tests := []struct {
 		spec, dst, src string
@@ -252,11 +284,75 @@ func TestFetchSource(t *testing.T) {
 		{"refs/heads/main:refs/remotes/origin/main", "refs/remotes/origin/dev", "", false},
 		{"^refs/heads/tmp/*", "refs/remotes/origin/tmp/x", "", false},
 		{"refs/heads/main", "refs/remotes/origin/main", "", false},
+		{"+refs/pull/*/head:refs/remotes/origin/pr/*", "refs/remotes/origin/pr/login", "refs/pull/login/head", true},
 	}
 	for _, tt := range tests {
 		src, ok := fetchSource(tt.spec, tt.dst)
 		if ok != tt.ok || ok && src != tt.src {
 			t.Errorf("fetchSource(%q, %q) = %q, %v; want %q, %v", tt.spec, tt.dst, src, ok, tt.src, tt.ok)
+		}
+	}
+}
+
+func TestRemoteBranch(t *testing.T) {
+	specs := []string{
+		"+refs/heads/*:refs/remotes/origin/*",
+		"+refs/pull/*/head:refs/remotes/origin/pr/*",
+	}
+	tests := []struct {
+		name string
+		want bool
+	}{
+		{"feature/x", true},
+		{"pr/login", true},
+		{"pr/7", false},
+		{"pr/007", false},
+	}
+	for _, tt := range tests {
+		b := Branch{Name: tt.name, Ref: "refs/remotes/origin/" + tt.name}
+		if got := remoteBranch(specs, b); got != tt.want {
+			t.Errorf("%s: got %v, want %v", tt.name, got, tt.want)
+		}
+	}
+
+	gitlab := []string{
+		"+refs/heads/*:refs/remotes/origin/*",
+		"+refs/merge-requests/*/head:refs/remotes/origin/mr/*",
+	}
+	if !remoteBranch(gitlab, Branch{Name: "mr/login", Ref: "refs/remotes/origin/mr/login"}) {
+		t.Error("mr/login should stay a remote branch")
+	}
+	if remoteBranch(gitlab, Branch{Name: "mr/12", Ref: "refs/remotes/origin/mr/12"}) {
+		t.Error("mr/12 should be treated as a merge request ref")
+	}
+
+	notes := []string{
+		"+refs/heads/*:refs/remotes/origin/*",
+		"+refs/notes/*:refs/remotes/origin/notes/*",
+	}
+	if remoteBranch(notes, Branch{Name: "notes/foo", Ref: "refs/remotes/origin/notes/foo"}) {
+		t.Error("notes/foo should stay excluded")
+	}
+}
+
+func TestChangeRequestID(t *testing.T) {
+	tests := []struct {
+		src string
+		id  string
+		ok  bool
+	}{
+		{"refs/pull/7/head", "7", true},
+		{"refs/pull/7/merge", "7", true},
+		{"refs/merge-requests/12/head", "12", true},
+		{"refs/pull/login/head", "login", true},
+		{"refs/heads/pr/7", "", false},
+		{"refs/pull/7", "", false},
+		{"refs/pull//head", "", false},
+	}
+	for _, tt := range tests {
+		id, ok := changeRequestID(tt.src)
+		if ok != tt.ok || id != tt.id {
+			t.Errorf("changeRequestID(%q) = %q, %v; want %q, %v", tt.src, id, ok, tt.id, tt.ok)
 		}
 	}
 }
