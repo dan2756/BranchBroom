@@ -58,11 +58,21 @@ func compileGlob(pattern string) (*regexp.Regexp, error) {
 		case '?':
 			sb.WriteString(".")
 		case '[':
-			end := strings.IndexByte(pattern[i+1:], ']')
-			if end < 0 {
+			// A ']' right after '[' or '[!' is a literal, not the end of
+			// the class, so []] matches ']' and [!]] matches anything else.
+			j := i + 1
+			if j < len(pattern) && pattern[j] == '!' {
+				j++
+			}
+			if j < len(pattern) && pattern[j] == ']' {
+				j++
+			}
+			rel := strings.IndexByte(pattern[j:], ']')
+			if rel < 0 {
 				return nil, fmt.Errorf("invalid pattern %q: unterminated [", pattern)
 			}
-			class := pattern[i+1 : i+1+end]
+			close := j + rel
+			class := pattern[i+1 : close]
 			// '!' is the only negation marker. A leading '^' is a literal
 			// caret, and '\' is a literal backslash; both are metacharacters
 			// in a regexp class, so copying the class through unchanged would
@@ -90,7 +100,7 @@ func compileGlob(pattern string) (*regexp.Regexp, error) {
 			}
 			cb.WriteByte(']')
 			sb.WriteString(cb.String())
-			i += end + 1
+			i = close
 		default:
 			// Quote the raw byte so a UTF-8 pattern such as "café" still
 			// matches the branch of that name.
