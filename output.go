@@ -211,6 +211,8 @@ func isBidiControl(r rune) bool {
 // spaces, ZWJ) and emoji skin-tone modifiers take none. East Asian width
 // calls some format characters ambiguous, which would pad the row, and
 // calls skin-tone modifiers wide, which would pad them again.
+// An emoji ZWJ sequence such as 👨‍💻 is one glyph, so only the first
+// emoji contributes to the width.
 func displayWidth(s string) int {
 	n := 0
 	rs := []rune(s)
@@ -228,8 +230,34 @@ func displayWidth(s string) int {
 			w = 2
 		}
 		n += w
+		if isEmojiRune(r) {
+			i = skipEmojiZWJ(rs, i)
+		}
 	}
 	return n
+}
+
+// isEmojiRune reports runes that can start an emoji ZWJ sequence.
+func isEmojiRune(r rune) bool {
+	return unicode.Is(unicode.So, r)
+}
+
+// skipEmojiZWJ returns the index of the last rune in the emoji ZWJ
+// sequence that starts at i. Variation selectors and skin tones stay
+// inside the sequence; a ZWJ joins the following emoji into the same
+// glyph. A joiner between ordinary letters is left alone by the caller.
+func skipEmojiZWJ(rs []rune, i int) int {
+	j := i + 1
+	for j < len(rs) && isZeroWidth(rs[j]) && rs[j] != '\u200d' {
+		j++
+	}
+	for j+1 < len(rs) && rs[j] == '\u200d' && !isZeroWidth(rs[j+1]) {
+		j += 2
+		for j < len(rs) && isZeroWidth(rs[j]) && rs[j] != '\u200d' {
+			j++
+		}
+	}
+	return j - 1
 }
 
 // isZeroWidth reports runes that occupy no terminal column.
