@@ -116,6 +116,18 @@ func TestDisplayWidthEmoji(t *testing.T) {
 	if got := displayWidth("a\u200db"); got != 2 {
 		t.Fatalf("zwj between letters width %d, want 2", got)
 	}
+	if got := displayWidth("👨‍💻"); got != 2 {
+		t.Fatalf("zwj emoji width %d, want 2", got)
+	}
+	if got := displayWidth("🏳️‍🌈"); got != 2 {
+		t.Fatalf("zwj flag width %d, want 2", got)
+	}
+	if got := displayWidth("👨🏻‍💻"); got != 2 {
+		t.Fatalf("zwj emoji with skin tone width %d, want 2", got)
+	}
+	if got := displayWidth("👨‍👩‍👧‍👦"); got != 2 {
+		t.Fatalf("family emoji width %d, want 2", got)
+	}
 	branches := []Branch{
 		{Name: "w", Date: refTime.Add(-time.Hour), Author: "⚠\uFE0F", Ahead: 1},
 		{Name: "ok", Date: refTime.Add(-2 * time.Hour), Author: "Bob", Ahead: 2},
@@ -130,6 +142,22 @@ func TestDisplayWidthEmoji(t *testing.T) {
 		"ok      2 hours ago  Bob     unmerged      2       0\n"
 	if got := buf.String(); got != want {
 		t.Errorf("table:\n%s\nwant:\n%s", got, want)
+	}
+
+	branches = []Branch{
+		{Name: "zwj", Date: refTime.Add(-time.Hour), Author: "👨‍💻", Ahead: 1},
+		{Name: "ok", Date: refTime.Add(-2 * time.Hour), Author: "Bo", Ahead: 2},
+	}
+	buf.Reset()
+	if err := writeTable(&buf, branches, refTime, false); err != nil {
+		t.Fatal(err)
+	}
+	want = "" +
+		"BRANCH  AGE          AUTHOR  STATUS    AHEAD  BEHIND\n" +
+		"zwj     1 hour ago   👨‍💻      unmerged      1       0\n" +
+		"ok      2 hours ago  Bo      unmerged      2       0\n"
+	if got := buf.String(); got != want {
+		t.Errorf("zwj table:\n%s\nwant:\n%s", got, want)
 	}
 }
 
