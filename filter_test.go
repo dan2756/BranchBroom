@@ -130,6 +130,18 @@ func TestCompileGlob(t *testing.T) {
 		{"[é]", "é", true},
 		{"[!é]", "e", true},
 		{"[!é]", "é", false},
+		// ']' is literal when it is the first class character.
+		{"[]]", "]", true},
+		{"[]]", "a", false},
+		{"[]a]", "]", true},
+		{"[]a]", "a", true},
+		{"[]a]", "b", false},
+		{"[!]]", "]", false},
+		{"[!]]", "a", true},
+		{"[!]a]", "]", false},
+		{"[!]a]", "b", true},
+		{"x[]]y", "x]y", true},
+		{"*[]]", "a]", true},
 	}
 	for _, tt := range tests {
 		re, err := compileGlob(tt.pattern)
@@ -189,6 +201,8 @@ func TestUnicodePattern(t *testing.T) {
 	r := fixture(t)
 	r.git("branch", "café", "main")
 	r.git("branch", "feature/日本語", "main")
+	r.git("branch", "]", "main")
+	r.git("branch", "x]y", "main")
 
 	tests := []struct {
 		args []string
@@ -197,6 +211,8 @@ func TestUnicodePattern(t *testing.T) {
 		{[]string{"--pattern", "café", "--all"}, []string{"café"}},
 		{[]string{"--pattern", "feature/日本語", "--all"}, []string{"feature/日本語"}},
 		{[]string{"--pattern", "café/*", "--all"}, nil},
+		{[]string{"--pattern", "[]]", "--all"}, []string{"]"}},
+		{[]string{"--pattern", "x[]]y", "--all"}, []string{"x]y"}},
 	}
 	for _, tt := range tests {
 		out, stderr, code := r.runTool(tt.args...)
